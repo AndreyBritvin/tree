@@ -34,7 +34,21 @@ int main(int argc, char** argv)
 
     dump_graph_to_dot(&test_tree, "./tree_dump/graph_step1_2_3.dot", "Initial Graph with START/END");
 
+    my_tree_t sorted_tree;
+    if (topological_sort_create_new(&test_tree, &sorted_tree) != OK)
+    {
+        printf("[FATAL] Ошибка топологической сортировки\n");
+        tree_dtor(&test_tree);
+        tree_dtor(&sorted_tree);
+        disable_logging();
+        return 1;
+    }
+
+    dump_graph_to_dot(&sorted_tree, "./tree_dump/graph_step4.dot", "SortedGraph");
+
     tree_dtor(&test_tree);
+    tree_dtor(&sorted_tree);
+
 
     disable_logging();
 

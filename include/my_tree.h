@@ -75,4 +75,7 @@ err_code_t add_start_end_nodes(my_tree_t* graph);
 bool check_acyclic(my_tree_t* graph);
 err_code_t dump_graph_to_dot(my_tree_t* graph, const char* filename, const char* title);
 
+err_code_t topological_sort(my_tree_t* graph, std::vector<int>& sorted_ids);
+err_code_t topological_sort_create_new(my_tree_t* graph, my_tree_t* result);
+
 #endif // MY_TREE_H_

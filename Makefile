@@ -30,6 +30,12 @@ tree.out: $(SRC_FILES)
 run: all
 	./tree.out
 
+run_cycle: all
+	./tree.out ./graphs_input/cycle_test.txt
+
+run_large: all
+	./tree.out ./graphs_input/30_nodes.txt
+
 clean:
 	rm -f tree.out
 	rm -rf tree_dump/img/*.png tree_dump/dot/*.dot

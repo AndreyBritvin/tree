@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include "my_log.h"
+#include <algorithm>
 
 static node_t* add_node_by_root(my_tree_t* tree, node_t* curr_node, tree_val_t data_to_add);
 
@@ -275,4 +276,202 @@ bool check_acyclic(my_tree_t* graph)
 
     printf("[OK] Граф ациклический\n");
     return true;
+}
+
+static void topo_dfs(my_tree_t* graph, node_t* u, 
+                     std::map<int, NodeColor>& color,
+                     std::vector<int>& stack)
+{
+    assert(graph);
+    assert(u);
+    
+    color[u->data] = GRAY;
+    
+    // Для детерминированности сортируем successors перед обходом
+    std::vector<int> sorted_succ = u->successors;
+    std::sort(sorted_succ.begin(), sorted_succ.end());
+    
+    for (size_t i = 0; i < sorted_succ.size(); i++)
+    {
+        int succ_id = sorted_succ[i];
+        if (succ_id == NODE_START || succ_id == NODE_END) continue;
+        
+        node_t* v = graph->id_to_node[succ_id];
+        if (color[v->data] == WHITE)
+        {
+            topo_dfs(graph, v, color, stack);
+        }
+    }
+    
+    color[u->data] = BLACK;
+    stack.push_back(u->data);
+}
+
+err_code_t topological_sort(my_tree_t* graph, std::vector<int>& sorted_ids)
+{
+    assert(graph);
+    sorted_ids.clear();
+    
+    std::map<int, NodeColor> color;
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        int id = graph->all_nodes[i]->data;
+        if (id == NODE_START || id == NODE_END) continue;
+        color[id] = WHITE;
+    }
+    
+    std::vector<int> stack;
+    
+    // Сортируем узлы по ID для детерминированного запуска DFS
+    std::vector<node_t*> sorted_nodes;
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        int id = graph->all_nodes[i]->data;
+        if (id == NODE_START || id == NODE_END) continue;
+        sorted_nodes.push_back(graph->all_nodes[i]);
+    }
+    std::sort(sorted_nodes.begin(), sorted_nodes.end(),
+              [](node_t* a, node_t* b) { return a->data < b->data; });
+    
+    for (size_t i = 0; i < sorted_nodes.size(); i++)
+    {
+        if (color[sorted_nodes[i]->data] == WHITE)
+        {
+            topo_dfs(graph, sorted_nodes[i], color, stack);
+        }
+    }
+    
+    // Разворачиваем стек
+    for (int i = (int)stack.size() - 1; i >= 0; i--)
+    {
+        sorted_ids.push_back(stack[i]);
+    }
+    
+    printf("[OK] Топологический порядок (%zu узлов): ", sorted_ids.size());
+    for (size_t i = 0; i < sorted_ids.size(); i++)
+    {
+        printf("%d ", sorted_ids[i]);
+    }
+    printf("\n");
+    
+    return OK;
+}
+
+err_code_t topological_sort_create_new(my_tree_t* graph, my_tree_t* result)
+{
+    assert(graph);
+    assert(result);
+    
+    // 1. Получаем топологический порядок
+    std::vector<int> sorted_ids;
+    if (topological_sort(graph, sorted_ids) != OK)
+        return ERROR_TREE_LOOPED;
+    
+    // 2. Собираем все исходные ID (кроме START/END) и сортируем их
+    std::vector<int> original_ids;
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        int id = graph->all_nodes[i]->data;
+        if (id != NODE_START && id != NODE_END)
+            original_ids.push_back(id);
+    }
+    std::sort(original_ids.begin(), original_ids.end());
+    
+    printf("[INFO] Исходные ID (отсортированные): ");
+    for (size_t i = 0; i < original_ids.size(); i++)
+        printf("%d ", original_ids[i]);
+    printf("\n");
+    
+    // 3. Создаём маппинг: узел в топ. порядке → новый ID из отсортированного списка
+    std::map<int, int> old_to_new_id;
+    for (size_t i = 0; i < sorted_ids.size(); i++)
+    {
+        old_to_new_id[sorted_ids[i]] = original_ids[i];
+    }
+    
+    printf("[INFO] Маппинг: ");
+    for (auto& kv : old_to_new_id)
+        printf("%d→%d ", kv.first, kv.second);
+    printf("\n");
+    
+    // 4. Инициализируем новое дерево
+    tree_ctor(result);
+    
+    // 5. Создаём START
+    node_t* start_node = new_node(result, NODE_START);
+    result->id_to_node[NODE_START] = start_node;
+    result->all_nodes.push_back(start_node);
+    result->size++;
+    
+    // Копируем связи START
+    node_t* old_start = graph->id_to_node[NODE_START];
+    for (size_t i = 0; i < old_start->successors.size(); i++)
+    {
+        int succ_id = old_start->successors[i];
+        if (succ_id == NODE_END)
+            start_node->successors.push_back(NODE_END);
+        else
+            start_node->successors.push_back(old_to_new_id[succ_id]);
+    }
+    
+    // 6. Создаём узлы в топологическом порядке с новыми ID
+    for (size_t i = 0; i < sorted_ids.size(); i++)
+    {
+        int old_id = sorted_ids[i];
+        int new_id = old_to_new_id[old_id];
+        node_t* old_node = graph->id_to_node[old_id];
+        
+        node_t* new_node_ptr = new_node(result, new_id);
+        
+        // Копируем successors с новыми ID
+        for (size_t j = 0; j < old_node->successors.size(); j++)
+        {
+            int succ_id = old_node->successors[j];
+            if (succ_id == NODE_END)
+                new_node_ptr->successors.push_back(NODE_END);
+            else
+                new_node_ptr->successors.push_back(old_to_new_id[succ_id]);
+        }
+        
+        // Копируем predecessors с новыми ID
+        for (size_t j = 0; j < old_node->predecessors.size(); j++)
+        {
+            int pred_id = old_node->predecessors[j];
+            if (pred_id == NODE_START)
+                new_node_ptr->predecessors.push_back(NODE_START);
+            else
+                new_node_ptr->predecessors.push_back(old_to_new_id[pred_id]);
+        }
+        
+        result->id_to_node[new_id] = new_node_ptr;
+        result->all_nodes.push_back(new_node_ptr);
+        result->size++;
+    }
+    
+    // 7. Создаём END
+    node_t* end_node = new_node(result, NODE_END);
+    result->id_to_node[NODE_END] = end_node;
+    result->all_nodes.push_back(end_node);
+    result->size++;
+    
+    // Копируем связи END
+    node_t* old_end = graph->id_to_node[NODE_END];
+    for (size_t i = 0; i < old_end->predecessors.size(); i++)
+    {
+        int pred_id = old_end->predecessors[i];
+        if (pred_id == NODE_START)
+            end_node->predecessors.push_back(NODE_START);
+        else
+            end_node->predecessors.push_back(old_to_new_id[pred_id]);
+    }
+    
+    result->root = start_node;
+    
+    printf("[OK] Новое дерево создано. Узлов: %zu\n", result->size);
+    printf("[CHECK] Порядок в result->all_nodes: ");
+    for (size_t i = 0; i < result->all_nodes.size(); i++)
+        printf("%d ", result->all_nodes[i]->data);
+    printf("\n");
+    
+    return OK;
 }
