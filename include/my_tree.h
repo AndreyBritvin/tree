@@ -4,6 +4,8 @@
 #include "utils.h"
 #include <stdio.h>
 #include <stdarg.h>
+#include <vector>
+#include <map>
 
 #ifndef NDEBUG
     #define CHECK_TREE(tree_to_check); \
@@ -23,20 +25,29 @@
     #define INIT_TREE(tree_name) my_tree_t tree_name = {};  tree_ctor(&tree_name);
 #endif // NDEBUG
 
+#define NODE_START -1
+#define NODE_END   -2
+
 typedef int tree_val_t;
 
 struct node_t
 {
     tree_val_t  data;
-    node_t *   right;
-    node_t *    left;
     node_t *  parent;
+
+    std::vector<int> successors; 
+    std::vector<int> predecessors;
+
 };
 
 struct my_tree_t
 {
     node_t* root;
     size_t  size;
+
+    std::vector<node_t*> all_nodes;
+    std::map<int, node_t*> id_to_node;
+
 #ifndef NDEBUG
     const char * filename;
     const char * funcname;
@@ -58,5 +69,10 @@ err_code_t add_node(my_tree_t *tree, tree_val_t data_to_add);
 err_code_t paste_instruction();
 err_code_t tree_dump(my_tree_t* tree, node_t* curr_node DEBUG_INFO, const char * curr_action, ...);
 err_code_t verificator(my_tree_t* tree, node_t* node, size_t recurs_level);
+
+err_code_t parse_graph_from_file(my_tree_t* graph, const char* filename);
+err_code_t add_start_end_nodes(my_tree_t* graph);
+bool check_acyclic(my_tree_t* graph);
+err_code_t dump_graph_to_dot(my_tree_t* graph, const char* filename, const char* title);
 
 #endif // MY_TREE_H_

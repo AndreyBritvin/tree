@@ -3,27 +3,36 @@
 #include "my_log.h"
 #include <time.h>
 
-int main()
+int main(int argc, char** argv)
 {
     enable_logging("tree_dump/dump.html");
-    paste_instruction();
-    srand(time(NULL));
+
+    const char* input_file = "./graphs_input/first_test.txt";
+    if (argc >= 2)
+    {
+        input_file = argv[1];
+    }
 
     INIT_TREE(test_tree);
 
-    for (int i = 0; i < 10; i++)
+    if (parse_graph_from_file(&test_tree, input_file) != OK)
     {
-        add_node(&test_tree, rand() % 100);
+        printf("[FATAL] Ошибка парсинга файла.\n");
+        tree_dtor(&test_tree);
+        disable_logging();
+        return 1;
     }
-    // To check hacking nodes
-    // TREE_DUMP(&test_tree, test_tree.root->right->left, "Hacked this node");
-    // fflush(LOG_FILE);
-    // test_tree.root->right->left = test_tree.root;
-    // TREE_DUMP(&test_tree, test_tree.root->right->left, "Hacked this node");
-    // fflush(LOG_FILE);
 
-    print_tree(&test_tree);
-    printf("\n");
+    add_start_end_nodes(&test_tree);
+    
+    bool is_dag = check_acyclic(&test_tree);
+    
+    if (!is_dag)
+    {
+        printf("[WARN] Граф содержит циклы.\n");
+    }
+
+    dump_graph_to_dot(&test_tree, "./tree_dump/graph_step1_2_3.dot", "Initial Graph with START/END");
 
     tree_dtor(&test_tree);
 

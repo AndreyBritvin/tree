@@ -3,18 +3,19 @@
 #include "my_log.h"
 #include <string.h>
 #include <stdarg.h>
+#include <set>
 #include <dump_colors.h>
 
-static err_code_t tree_dot          (char *filename, my_tree_t* tree, node_t* curr_node, const char * curr_action, va_list args);
-static err_code_t make_tree_node    (FILE* dot_file, my_tree_t* tree, node_t* curr_node, const char * curr_action, va_list args);
-static int        make_node         (FILE* dot_file, node_t* curr_node, node_t* node_to_select, const char * curr_action, size_t recurs_level, size_t max_recurs);
-static size_t     generate_dot_file (my_tree_t* tree, node_t* curr_node, const char * curr_action, va_list args);
+static err_code_t tree_dot          (char* filename, my_tree_t* tree, node_t* curr_node, const char* curr_action, va_list args);
+static err_code_t make_tree_node    (FILE* dot_file, my_tree_t* tree, node_t* curr_node, const char* curr_action, va_list args);
+static int        make_node         (FILE* dot_file, my_tree_t* tree, node_t* curr_node, node_t* node_to_select, const char* curr_action, size_t recurs_level, size_t max_recurs, std::set<node_t*>& visited);
+static size_t     generate_dot_file (my_tree_t* tree, node_t* curr_node, const char* curr_action, va_list args);
 static err_code_t generate_root_info(FILE* dot_file, my_tree_t* tree);
 static err_code_t init_graph        (FILE* dot_file);
 
 #define DOT_(...) fprintf(dot_file, __VA_ARGS__);
 
-err_code_t tree_dump(my_tree_t* tree, node_t* curr_node DEBUG_INFO, const char * curr_action, ...)
+err_code_t tree_dump(my_tree_t* tree, node_t* curr_node DEBUG_INFO, const char* curr_action, ...)
 {
     assert(tree);
     assert(funcname);
@@ -22,39 +23,35 @@ err_code_t tree_dump(my_tree_t* tree, node_t* curr_node DEBUG_INFO, const char *
 
     va_list args;
     va_start(args, curr_action);
-    LOG("<pre>\n"
-        "Tree dump called from %s() in %s:%d for tree %p\n\n",
-                        funcname, filename, fileline, tree);
+
+    LOG("<pre>\nTree dump called from %s() in %s:%d for tree %p\n\n", funcname, filename, fileline, tree);
 #ifndef NDEBUG
-    LOG("Rootname = %s at [%p] created in %s() %s:%d\n\n",
-         tree->rootname, tree, tree->funcname, tree->filename, tree->codeline);
+    LOG("Rootname = %s at [%p] created in %s() %s:%d\n\n", tree->rootname, tree, tree->funcname, tree->filename, tree->codeline);
 #endif
+
     size_t tree_num = generate_dot_file(tree, curr_node, curr_action, args) - 1;
     LOG("<img src=img/%zd.png>\n", tree_num);
-    LOG("End printing tree -----------------------------------------------------\n"
-        "</pre>");
+    LOG("End printing tree -----------------------------------------------------\n</pre>");
 
     va_end(args);
 
     return OK;
 }
 
-size_t generate_dot_file(my_tree_t* tree, node_t* curr_node, const char * curr_action, va_list args)
+size_t generate_dot_file(my_tree_t* tree, node_t* curr_node, const char* curr_action, va_list args)
 {
     assert(tree != NULL);
 
     static size_t graphs_counter = 0;
+    const char* txt_filename = "tree_dump/dot/%lu.dot";
+    const char* base_command = "dot tree_dump/dot/%lu.dot -o tree_dump/img/%lu.png -Tpng";
 
-    const char *txt_filename = "tree_dump/dot/%lu.dot";
-    const char *base_command = "dot tree_dump/dot/%lu.dot -o tree_dump/img/%lu.png -Tpng";
-    char *implementation     = (char *) calloc(strlen(base_command) + 20, sizeof(char));
-    char *txt_full_filename  = (char *) calloc(strlen(txt_filename) + 20, sizeof(char));
+    char* implementation    = (char*)calloc(strlen(base_command) + 20, sizeof(char));
+    char* txt_full_filename = (char*)calloc(strlen(txt_filename)  + 20, sizeof(char));
 
     sprintf(implementation, base_command, graphs_counter, graphs_counter);
     sprintf(txt_full_filename, txt_filename, graphs_counter);
 
-    // printf("File to create:  %s\n", txt_full_filename);
-    // printf("Command to call: %s\n", implementation);
     tree_dot(txt_full_filename, tree, curr_node, curr_action, args);
     system(implementation);
 
@@ -66,11 +63,10 @@ size_t generate_dot_file(my_tree_t* tree, node_t* curr_node, const char * curr_a
     return graphs_counter;
 }
 
-err_code_t tree_dot(char *filename, my_tree_t* tree, node_t* curr_node, const char * curr_action, va_list args)
+err_code_t tree_dot(char* filename, my_tree_t* tree, node_t* curr_node, const char* curr_action, va_list args)
 {
     assert(filename != NULL);
-
-    FILE * SAFE_OPEN_FILE(dot_file, filename, "w");
+    FILE* SAFE_OPEN_FILE(dot_file, filename, "w");
 
     init_graph(dot_file);
 
@@ -86,9 +82,7 @@ err_code_t tree_dot(char *filename, my_tree_t* tree, node_t* curr_node, const ch
 
 static err_code_t init_graph(FILE* dot_file)
 {
-    DOT_("digraph{\n"
-         "rankdir = TB;\n"
-         "bgcolor=" BACKGROUND_COLOR ";");
+    DOT_("digraph{\nrankdir = TB;\nbgcolor=" BACKGROUND_COLOR ";");
 
     return OK;
 }
@@ -101,115 +95,130 @@ err_code_t generate_root_info(FILE* dot_file, my_tree_t* tree)
     return OK;
 }
 
-err_code_t make_tree_node(FILE* dot_file, my_tree_t* tree, node_t* curr_node, const char * curr_action, va_list args)
+err_code_t make_tree_node(FILE* dot_file, my_tree_t* tree, node_t* curr_node, const char* curr_action, va_list args)
 {
     assert(tree);
-
-    char *formatted_action = (char *) calloc(strlen(curr_action) + 100, sizeof(char));
+    char* formatted_action = (char*)calloc(strlen(curr_action) + 100, sizeof(char));
     vsprintf(formatted_action, curr_action, args);
 
-    make_node(dot_file, tree->root, curr_node, formatted_action, 0, tree->size);
+    std::set<node_t*> visited;
+    for (size_t i = 0; i < tree->all_nodes.size(); i++)
+        make_node(dot_file, tree, tree->all_nodes[i], curr_node, formatted_action, 0, tree->size, visited);
+
     free(formatted_action);
 
     return OK;
 }
 
-err_code_t make_node(FILE* dot_file, node_t* curr_node, node_t* node_to_select, const char * curr_action, size_t recurs_level, size_t max_recurs)
+static int make_node(FILE* dot_file, my_tree_t* tree, node_t* curr_node, node_t* node_to_select, const char* curr_action, size_t recurs_level, size_t max_recurs, std::set<node_t*>& visited)
 {
-    // assert(curr_node);
     assert(dot_file);
     assert(curr_action);
+    assert(tree);
 
-    if (recurs_level > max_recurs)
-    {
-        return ERROR_TREE_LOOPED;
-    }
+    if (recurs_level > max_recurs) return ERROR_TREE_LOOPED;
+    if (visited.find(curr_node) != visited.end()) return OK;
+    visited.insert(curr_node);
 
-    const char *fill_color = "";
-    const char *shape_color = "";
+    const char* fill_color  = curr_node->successors.empty() ? ENDING_LEAVES_TREE : DEFAULT_SHAPE_COLOR;
+    const char* shape_color = "";
+
     if (curr_node == node_to_select)
     {
-        // shape_color = "shape";
-        shape_color = ", color = \"" CURRENT_NODE_SHAPE_COLOR "\"" "; penwidth=3;"; // #d9b986
+        shape_color = ", color = \"" CURRENT_NODE_SHAPE_COLOR "\"; penwidth=3;";
         DOT_("info_node[shape = Mrecord, style = \"filled\", fillcolor = " CURRENT_NODE_COLOR ", label = \"");
         DOT_("%s", curr_action);
         DOT_("\", constraint = false];\n");
-        DOT_("info_node->tree%p;", curr_node);
-    }
-    if (curr_node->left == NULL && curr_node->right == NULL)
-    {
-        fill_color = ENDING_LEAVES_TREE;
-    }
-    else
-    {
-        fill_color = DEFAULT_SHAPE_COLOR;
+        DOT_("info_node->tree%p;\n", curr_node);
     }
 
-    DOT_("tree%p[shape = record;"  //penwidth = 2.5;"
-         "label = \"{<p> parent = %p|addr = %p |data = %d| {<l> left %p | <r> right %p}}\"; style=\"filled\","
-         "fillcolor = \"%s\" %s];\n",
-                                curr_node, curr_node->parent, curr_node, curr_node->data, curr_node->left,
-                                                                curr_node->right, fill_color, shape_color);
+    DOT_("tree%p[shape = record; label = \"{addr = %p | data = %d}\"; style=\"filled\", fillcolor = \"%s\" %s];\n",
+         curr_node, curr_node, curr_node->data, fill_color, shape_color);
 
-    const char* edge_color = DEFAULT_EDGE_COLOR;
-
-    if (curr_node->left != NULL)
+    for (size_t i = 0; i < curr_node->successors.size(); i++)
     {
-        make_node(dot_file, curr_node->left, node_to_select, curr_action, recurs_level + 1, max_recurs);
-
-        if (curr_node->left->parent != curr_node)
-        {
-            edge_color = BAD_EDGE_COLOR;
-            if (curr_node->left->parent == NULL) DOT_("tree%p:<p>:n->NULL_PTR [color=%s];\n", curr_node->left, edge_color)
-            else                                 DOT_("tree%p:<p>:n->tree%p [color=%s];\n", curr_node->left->parent, curr_node, edge_color)
-        }
-        DOT_("tree%p:<l>:s->tree%p [color=%s];\n", curr_node, curr_node->left, edge_color)
-    }
-
-    edge_color = DEFAULT_EDGE_COLOR;
-    if (curr_node->right != NULL)
-    {
-        make_node(dot_file, curr_node->right, node_to_select, curr_action, recurs_level + 1, max_recurs);
-        if (curr_node->right->parent != curr_node)
-        {
-            edge_color = BAD_EDGE_COLOR;
-            if (curr_node->right->parent == NULL) DOT_("tree%p:<p>:n->NULL_PTR [color=%s];\n", curr_node->right, edge_color)
-            else DOT_("tree%p:<p>:n->tree%p [color=%s];\n", curr_node->right->parent, curr_node, edge_color)
-        }
-        DOT_("tree%p:<r>:s->tree%p [color = %s];\n", curr_node, curr_node->right, edge_color)
+        node_t* succ = tree->id_to_node[curr_node->successors[i]];
+        DOT_("tree%p->tree%p [color = %s];\n", curr_node, succ, DEFAULT_EDGE_COLOR);
+        make_node(dot_file, tree, succ, node_to_select, curr_action, recurs_level + 1, max_recurs, visited);
     }
 
     return OK;
 }
 
-err_code_t paste_instruction()
+err_code_t dump_graph_to_dot(my_tree_t* graph, const char* filename, const char* title)
 {
+    assert(graph);
+    assert(filename);
 
-    const char *txt_filename = "tree_dump/dot/instruction.dot";
-    const char *base_command = "dot tree_dump/dot/instruction.dot -o tree_dump/img/instruction.png -Tpng";
+    FILE* dot_file = fopen(filename, "w");
+    if (!dot_file)
+    {
+        printf("[ERROR] Не удалось создать файл дампа: %s\n", filename);
+        return ERROR_FILE;
+    }
 
-    FILE * SAFE_OPEN_FILE(dot_file, txt_filename, "w");
-    // printf("File to create:  %s\n", txt_full_filename);
-    // printf("Command to call: %s\n", implementation);
-    init_graph(dot_file);
-    LOG("<pre>\n"
-        "This is example for tree dump.\n"
-        "<img src=img/instruction.png>"
-        "</pre>");
+    DOT_("digraph {\nrankdir = TB;\nbgcolor=\"" BACKGROUND_COLOR "\";\n");
+    DOT_("labelloc=\"t\";\nlabel=\"%s\";\n", title ? title : "Graph");
 
-    DOT_("test_tree1 [shape = record; label = \"{parent=addr|addr = node address |data = tree.data| {<l1> left subtree | <r1> right subtree}}\"; fillcolor = \"" DEFAULT_SHAPE_COLOR "\", style=filled];\n");
-    DOT_("test_tree2 [shape = record; label = \"{parent=addr|addr = node address |data = tree.data| {<l1> left subtree | <r1> right subtree}}\"; penwidth=2.5; fillcolor = \"" ENDING_LEAVES_TREE "\" , style=filled, color = " CURRENT_NODE_SHAPE_COLOR "];\n");
-    DOT_("root[shape = Mrecord; label = \"{Tree at tree_addr|Tree size = ...|<r1> Root at ADDR}\" color = \"" ROOT_SHAPE_COLOR "\"]\n");
-    DOT_("info_to_color1[shape=Mrecord, label=\"This rounded form indicates that its additional information\"];\n")
-    DOT_("info_to_color2[shape=Mrecord, label=\"{" CURRENT_NODE_COLOR " color means current node| " ENDING_LEAVES_TREE " color means ending of tree}\", style=filled, fillcolor=" CURRENT_NODE_COLOR "];\n");
-    DOT_("root->test_tree1 [color=" ROOT_INFO_EDGE_COLOR "];")
-    DOT_("test_tree1->test_tree2 [color = " DEFAULT_EDGE_COLOR "];\n")
-    DOT_("info_to_color1->root; info_to_color2->test_tree2;\n")
-    DOT_("}");
+    // узлы
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        node_t* n = graph->all_nodes[i];
+        const char* shape = "record";
+        const char* fill  = DEFAULT_SHAPE_COLOR;
+        
+        if (n->data == NODE_START) { shape = "oval";          fill = "lightblue";  }
+        if (n->data == NODE_END)   { shape = "doubleoctagon"; fill = "lightcoral"; }
+        
+        // Генерируем ID и label напрямую, без статических буферов
+        char node_id[32], node_label[64];
+        if (n->data == NODE_START) {
+            snprintf(node_id, sizeof(node_id), "START");
+            snprintf(node_label, sizeof(node_label), "START");
+        } else if (n->data == NODE_END) {
+            snprintf(node_id, sizeof(node_id), "END");
+            snprintf(node_label, sizeof(node_label), "END");
+        } else {
+            snprintf(node_id, sizeof(node_id), "N%d", n->data);
+            snprintf(node_label, sizeof(node_label), "Node %d", n->data);
+        }
+        
+        DOT_("%s [shape=%s, style=filled, fillcolor=\"%s\", label=\"%s\"];\n",
+             node_id, shape, fill, node_label);
+    }
+
+    // ребра
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        node_t* n = graph->all_nodes[i];
+        
+        char from_id[32];
+        if (n->data == NODE_START) snprintf(from_id, sizeof(from_id), "START");
+        else if (n->data == NODE_END) snprintf(from_id, sizeof(from_id), "END");
+        else snprintf(from_id, sizeof(from_id), "N%d", n->data);
+        
+        for (size_t j = 0; j < n->successors.size(); j++)
+        {
+            char to_id[32];
+            int succ = n->successors[j];
+            if (succ == NODE_START) snprintf(to_id, sizeof(to_id), "START");
+            else if (succ == NODE_END) snprintf(to_id, sizeof(to_id), "END");
+            else snprintf(to_id, sizeof(to_id), "N%d", succ);
+            
+            DOT_("%s -> %s [color=\"" DEFAULT_EDGE_COLOR "\"];\n", from_id, to_id);
+        }
+    }
+
+    DOT_("}\n");
+    #undef DOT_
+
     fclose(dot_file);
+    printf("[OK] DOT-файл сохранен: %s\n", filename);
 
-    system(base_command);
-
+    char cmd[512];
+    snprintf(cmd, sizeof(cmd), "dot \"%s\" -Tpng -o \"%s.png\"", filename, filename);
+    system(cmd);
     return OK;
 }
+
 #undef DOT_
