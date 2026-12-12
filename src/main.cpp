@@ -51,14 +51,29 @@ int main(int argc, char** argv)
     {
         printf("[FATAL] Ошибка построения дерева доминаторов\n");
         tree_dtor(&dom_tree);
+        tree_dtor(&test_tree);
         tree_dtor(&sorted_tree);
         disable_logging();
         return 1;
     }
-    
+
     dump_graph_to_dot(&dom_tree, "./tree_dump/graph_step5_dom.dot", "Dominator Tree");
     tree_dtor(&dom_tree);
-    
+
+    my_tree_t pdom_tree;
+    if (build_postdominator_tree(&sorted_tree, &pdom_tree) != OK)
+    {
+        printf("[FATAL] Ошибка построения дерева постдоминаторов\n");
+        tree_dtor(&pdom_tree);
+        tree_dtor(&test_tree);
+        tree_dtor(&sorted_tree);
+        disable_logging();
+        return 1;
+    }
+    dump_graph_to_dot(&pdom_tree, "./tree_dump/graph_step6_pdom.dot", "Post-Dominator Tree");
+    tree_dtor(&pdom_tree);
+
+
     tree_dtor(&test_tree);
     tree_dtor(&sorted_tree);
 

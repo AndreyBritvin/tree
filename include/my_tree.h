@@ -79,5 +79,6 @@ err_code_t topological_sort(my_tree_t* graph, std::vector<int>& sorted_ids);
 err_code_t topological_sort_create_new(my_tree_t* graph, my_tree_t* result);
 
 err_code_t build_dominator_tree(my_tree_t* graph, my_tree_t* result);
+err_code_t build_postdominator_tree(my_tree_t* graph, my_tree_t* result);
 
 #endif // MY_TREE_H_

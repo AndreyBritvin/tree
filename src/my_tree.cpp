@@ -610,3 +610,133 @@ err_code_t build_dominator_tree(my_tree_t* graph, my_tree_t* result)
 
     return OK;
 }
+
+// Actually find dominators from END to START
+err_code_t build_postdominator_tree(my_tree_t* graph, my_tree_t* result)
+{
+    assert(graph);
+    assert(result);
+    if (graph->all_nodes.empty()) return ERROR_TREE_IS_NULL;
+
+     // ОТЛАДКА: выводим структуру графа
+    printf("[DEBUG] Структура графа для постдоминаторов:\n");
+    printf("[DEBUG] Порядок в all_nodes: ");
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+        printf("%d ", graph->all_nodes[i]->data);
+    printf("\n");
+    
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        node_t* n = graph->all_nodes[i];
+        printf("[DEBUG] Узел %d: successors = {", n->data);
+        for (size_t j = 0; j < n->successors.size(); j++)
+        {
+            printf("%d", n->successors[j]);
+            if (j + 1 < n->successors.size()) printf(", ");
+        }
+        printf("}\n");
+    }
+
+    // graph должен быть топологически отсортирован: [0]=START, [last]=END
+    if (graph->all_nodes.back()->data != NODE_END)
+    {
+        printf("[ERROR] Последний узел не END. Сначала topological_sort + reorder\n");
+        return ERROR_TREE_IS_NULL;
+    }
+
+    tree_ctor(result);
+
+    // 1. Копируем узлы (те же ID)
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        node_t* old_n = graph->all_nodes[i];
+        node_t* new_n = new_node(result, old_n->data);
+        result->id_to_node[old_n->data] = new_n;
+        result->all_nodes.push_back(new_n);
+        result->size++;
+    }
+    // result->root = result->id_to_node[NODE_START];
+    result->root = result->id_to_node[NODE_END];
+    // 2. pdom: обход СПРАВА НАЛЕВО, пересечение по successors
+    std::map<int, std::set<int>> pdom;
+    pdom[NODE_END].insert(NODE_END);   // <-- именно pdom, не dom!
+
+    for (int i = (int)graph->all_nodes.size() - 2; i >= 0; i--)
+    {
+        node_t* n = graph->all_nodes[i];
+        int id = n->data;
+
+        std::set<int> new_pdom;
+        new_pdom.insert(id);
+
+        if (!n->successors.empty())
+        {
+            bool first = true;
+            std::set<int> intersection;
+
+            for (size_t j = 0; j < n->successors.size(); j++)
+            {
+                int succ_id = n->successors[j];   // <-- successors, НЕ predecessors
+                auto it = pdom.find(succ_id);
+                if (it == pdom.end()) continue;
+
+                if (first) { intersection = it->second; first = false; }
+                else
+                {
+                    std::set<int> tmp;
+                    std::set_intersection(intersection.begin(), intersection.end(),
+                                          it->second.begin(), it->second.end(),
+                                          std::inserter(tmp, tmp.begin()));
+                    intersection = tmp;
+                }
+            }
+            if (!first)
+                for (int d : intersection) new_pdom.insert(d);
+        }
+        pdom[id] = new_pdom;
+    }
+
+    // 3. ipdom = строгий постдоминатор с максимальным |pdom|
+    size_t edges_count = 0;
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        node_t* n = graph->all_nodes[i];
+        int id = n->data;
+        if (id == NODE_END) continue;   // у END нет ipdom
+
+        int best_ipdom = -999;
+        size_t best_size = 0;
+        for (int d : pdom[id])
+        {
+            if (d == id) continue;
+            if (pdom[d].size() > best_size)
+            {
+                best_size = pdom[d].size();
+                best_ipdom = d;
+            }
+        }
+
+        if (best_ipdom != -999)
+        {
+            result->id_to_node[best_ipdom]->successors.push_back(id);
+            result->id_to_node[id]->predecessors.push_back(best_ipdom);
+            edges_count++;
+        }
+    }
+
+    printf("[OK] Дерево постдоминаторов. Узлов: %zu, рёбер: %zu\n",
+           result->size, edges_count);
+
+    // Отладка: сверь pdom множества с таблицей выше
+    printf("[DEBUG] Pdom множества:\n");
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        int id = graph->all_nodes[i]->data;
+        printf("  pdom[%d] = {", id);
+        bool first = true;
+        for (int d : pdom[id]) { if (!first) printf(", "); printf("%d", d); first = false; }
+        printf("}\n");
+    }
+
+    return OK;
+}
