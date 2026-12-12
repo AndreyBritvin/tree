@@ -22,7 +22,12 @@ CFLAGS = -lm -D _DEBUG -ggdb3 -std=c++17 -O0 -Wall -Wextra -Weffc++ \
 
 SRC_FILES = $(wildcard src/*.cpp)
 
-all: tree.out
+DIRS = tree_dump
+
+all: dirs tree.out
+
+dirs:
+	@mkdir -p $(DIRS)
 
 tree.out: $(SRC_FILES)
 	@$(CC) $(CFLAGS) $(INCLUDE) $(SRC_FILES) My_logging_system/log_lib.a -o tree.out
