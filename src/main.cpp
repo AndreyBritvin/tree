@@ -45,7 +45,20 @@ int main(int argc, char** argv)
     }
 
     dump_graph_to_dot(&sorted_tree, "./tree_dump/graph_step4.dot", "SortedGraph");
-
+    
+    my_tree_t dom_tree;
+    if (build_dominator_tree(&sorted_tree, &dom_tree) != OK)
+    {
+        printf("[FATAL] Ошибка построения дерева доминаторов\n");
+        tree_dtor(&dom_tree);
+        tree_dtor(&sorted_tree);
+        disable_logging();
+        return 1;
+    }
+    
+    dump_graph_to_dot(&dom_tree, "./tree_dump/graph_step5_dom.dot", "Dominator Tree");
+    tree_dtor(&dom_tree);
+    
     tree_dtor(&test_tree);
     tree_dtor(&sorted_tree);
 

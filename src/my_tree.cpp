@@ -6,6 +6,7 @@
 #include <assert.h>
 #include "my_log.h"
 #include <algorithm>
+#include <set>  
 
 static node_t* add_node_by_root(my_tree_t* tree, node_t* curr_node, tree_val_t data_to_add);
 
@@ -473,5 +474,139 @@ err_code_t topological_sort_create_new(my_tree_t* graph, my_tree_t* result)
         printf("%d ", result->all_nodes[i]->data);
     printf("\n");
     
+    return OK;
+}
+
+err_code_t build_dominator_tree(my_tree_t* graph, my_tree_t* result)
+{
+    assert(graph);
+    assert(result);
+
+    // graph должен быть топологически отсортирован:
+    // all_nodes[0] = START, all_nodes[last] = END
+    if (graph->all_nodes.empty()) return ERROR_TREE_IS_NULL;
+    if (graph->all_nodes[0]->data != NODE_START)
+    {
+        printf("[ERROR] Первый узел не START. Make topological_sort + reorder\n");
+        return ERROR_TREE_IS_NULL;
+    }
+
+    tree_ctor(result);
+
+    // 1. Создаём узлы нового дерева (те же ID, в том же порядке)
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        node_t* old_n = graph->all_nodes[i];
+        node_t* new_n = new_node(result, old_n->data);
+        result->id_to_node[old_n->data] = new_n;
+        result->all_nodes.push_back(new_n);
+        result->size++;
+    }
+    result->root = result->id_to_node[NODE_START];
+
+    // 2. Считаем dom множества (один проход слева направо)
+    std::map<int, std::set<int>> dom;
+
+    // dom[START] = {START}
+    dom[NODE_START].insert(NODE_START);
+
+    // Обрабатываем узлы в топологическом порядке (пропуская START — он уже готов)
+    for (size_t i = 1; i < graph->all_nodes.size(); i++)
+    {
+        node_t* n = graph->all_nodes[i];
+        int id = n->data;
+
+        std::set<int> new_dom;
+        new_dom.insert(id);  // узел всегда доминирует сам себя
+
+        if (!n->predecessors.empty())
+        {
+            bool first = true;
+            std::set<int> intersection;
+
+            for (size_t j = 0; j < n->predecessors.size(); j++)
+            {
+                int pred_id = n->predecessors[j];
+                auto it = dom.find(pred_id);
+                if (it == dom.end())
+                {
+                    printf("[WARN] Предшественник %d узла %d не имеет dom множества\n",
+                           pred_id, id);
+                    continue;
+                }
+                if (first)
+                {
+                    intersection = it->second;
+                    first = false;
+                }
+                else
+                {
+                    std::set<int> tmp;
+                    std::set_intersection(intersection.begin(), intersection.end(),
+                                          it->second.begin(), it->second.end(),
+                                          std::inserter(tmp, tmp.begin()));
+                    intersection = tmp;
+                }
+            }
+
+            if (!first)
+            {
+                for (int d : intersection) new_dom.insert(d);
+            }
+        }
+
+        dom[id] = new_dom;
+    }
+
+    // 3. Находим idom и строим рёбра нового дерева
+    // idom(n) = строгий доминатор (из dom[n]\{n}) с максимальным |dom|
+    size_t edges_count = 0;
+    for (size_t i = 1; i < graph->all_nodes.size(); i++)
+    {
+        node_t* n = graph->all_nodes[i];
+        int id = n->data;
+
+        int best_idom = -999;
+        size_t best_size = 0;
+
+        for (int d : dom[id])
+        {
+            if (d == id) continue;  // строгий доминатор ≠ сам узел
+            if (dom[d].size() > best_size)
+            {
+                best_size = dom[d].size();
+                best_idom = d;
+            }
+        }
+
+        if (best_idom != -999)
+        {
+            node_t* parent = result->id_to_node[best_idom];
+            node_t* child  = result->id_to_node[id];
+            parent->successors.push_back(id);
+            child->predecessors.push_back(best_idom);
+            edges_count++;
+        }
+    }
+
+    printf("[OK] Дерево доминаторов построено. Узлов: %zu, рёбер: %zu\n",
+           result->size, edges_count);
+
+    // Для отладки: вывод dom множеств
+    printf("[DEBUG] Dom множества:\n");
+    for (size_t i = 0; i < graph->all_nodes.size(); i++)
+    {
+        int id = graph->all_nodes[i]->data;
+        printf("  dom[%d] = {", id);
+        bool first = true;
+        for (int d : dom[id])
+        {
+            if (!first) printf(", ");
+            printf("%d", d);
+            first = false;
+        }
+        printf("}\n");
+    }
+
     return OK;
 }
